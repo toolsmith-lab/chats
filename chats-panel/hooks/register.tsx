@@ -35,6 +35,7 @@ const COMMAND = 'chats'
 // pane (`closeOnEscape`), so that is on only while a card is open, and the ui.close hook below
 // turns that close into "close the card" and keeps the panel open.
 async function setEsc($: EngineInterface, on: boolean) {
+  if (!isOn) return // a closed panel must not open again from a late click
   await $.ui.open({ id: PANE, title: 'Chats', ...(on ? { closeOnEscape: true as const } : {}) }).catch(() => undefined)
 }
 const REFRESH_MS = 20_000
@@ -895,6 +896,19 @@ async function startPanel($: EngineInterface) {
   void refresh($)
 }
 
+// The ✕ of the panel: stop its updates and forget that /chats was opened, so a reload does not
+// open it again. /chats opens it again.
+async function stopPanel($: EngineInterface) {
+  isOn = false
+  timer?.cancel()
+  timer = undefined
+  signalTimer?.cancel()
+  signalTimer = undefined
+  await update($, isOpen, () => false)
+  await update($, cardStep, () => '')
+  await update($, moving, () => '')
+}
+
 // ---------- hooks ----------
 
 export const register: Register = on => {
@@ -1690,7 +1704,10 @@ export const register: Register = on => {
     } catch {
       // a failed read must never keep the panel from closing
     }
-    return next(e)
+    const r = await next(e)
+    // The panel is closed now (by the person or a plugin; an unload is a reload, which reopens it).
+    if (e.id === PANE && e.origin.kind !== 'unload') await stopPanel($).catch(() => undefined)
+    return r
   })
 
   on('ui.message', async ($, e, next) => {

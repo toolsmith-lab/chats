@@ -22,8 +22,9 @@ For use, read the [main README](../README.md). This file is for people who chang
 - **One line for each chat.** A state dot (green is working, gray is idle with its time). The title. Then "| project | Cowork", or "| Code". Runs of scheduled tasks end with "| Scheduled". A click on the line opens the chat. The row under the pointer turns gray.
 - **A gear (⚙)** after each chat, after "My groups", after "Cowork Projects" and after a picked group. It opens a floating card of plain buttons: the groups of the chat (a ✓ on each group it is in; a click puts it in or takes it out), new group, Bold, Important, Edit groups (Rename and Delete), and show or hide projects.
 - **Delete** asks "are you sure". It has a 20-second Undo next to "My groups". Esc closes a card.
+- **✕ closes the panel** and stops its updates. It stays closed after a reload; `/chats` opens it again. With a card open, the first ✕ closes the card.
 - **Bold and Important** (orange) marks. A chat title can also start with `***` or `!` to set them.
-- **A legend** at the bottom, then the version of the code that draws the panel ("/chats v0.13.3"), read from `.claude-plugin/plugin.json`.
+- **A legend** at the bottom, then the version of the code that draws the panel ("/chats v0.13.4"), read from `.claude-plugin/plugin.json`.
 
 After `/reload-plugins`, the panel comes back by itself.
 
