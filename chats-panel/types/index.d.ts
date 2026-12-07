@@ -68,6 +68,8 @@ declare module 'claude-code' {
       projectOrder: string[]
       /** A step inside an open pop-up: "confirm|<group id>" or "rename|<group id>"; '' when none */
       cardStep: string
+      /** The Artifacts tab: your pinned claude.ai artifacts (title and https link), read by hooks/artifacts.ts */
+      artifacts: { items: { title: string; url: string }[]; status: 'unread' | 'ok' | 'unreachable'; at: number }
     }
   }
 }

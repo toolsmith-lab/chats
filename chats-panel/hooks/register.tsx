@@ -8,6 +8,8 @@ import { DEMO_TOAST, buildDemoView, dataDir, emptyDemo, isDemoOn, loadDemo, seed
 import type { Demo } from './demo'
 import { addChat, removeFromAll, toggleChat } from './groups'
 import { lastSaidIn, shownTime } from './said'
+import { appLink, pinnedFrom } from './artifacts'
+import type { Pinned } from './artifacts'
 
 // chats-panel
 //   "Chats" pane (/chats): one tab per Cowork project, plus Recent, No project and Code.
@@ -77,6 +79,16 @@ const undoDelete = atom({ plugin: 'chats-panel', key: 'undoDelete' } as const, n
 // A step inside an open card: "confirm|<group id>" (the "are you sure" question) or
 // "rename|<group id>" (the name field in the Edit groups card); '' when none.
 const cardStep = atom({ plugin: 'chats-panel', key: 'cardStep' } as const, '')
+// The Pinned Artifacts tab: your pinned claude.ai artifacts (hooks/artifacts.ts). "unread" until the
+// first read; "unreachable" when the artifacts connector is not there or fails.
+type ArtifactList = { items: Pinned[]; status: 'unread' | 'ok' | 'unreachable'; at: number }
+const NO_ARTIFACTS: ArtifactList = { items: [], status: 'unread', at: 0 }
+const artifactList = atom({ plugin: 'chats-panel', key: 'artifacts' } as const, NO_ARTIFACTS)
+const ARTIFACTS_TAB = 'Pinned Artifacts'
+// The pin list is read again at most once a minute, and only while the Pinned Artifacts tab is picked.
+const ARTIFACTS_EVERY_MS = 60_000
+const ARTIFACT_PAGES = 10
+let isReadingArtifacts = false
 const UNDO_MS = 20_000
 // The menus: a gear after each chat, after "My groups", after "Cowork Projects" and after a picked
 // group's name opens a floating card of plain buttons (a Box with position "absolute": it floats
@@ -199,6 +211,64 @@ async function openLink($: EngineInterface, link: string, failText: string) {
 
 function openChat($: EngineInterface, c: Chat) {
   return openLink($, c.link, `Could not open "${c.title}"`)
+}
+
+// Opens a pinned artifact in the Claude desktop app (its claude:// link). In demo mode nothing is opened.
+async function openArtifact($: EngineInterface, url: string) {
+  if (await isDemoOn($)) {
+    $.ui.toast(DEMO_TOAST)
+    return
+  }
+  const link = appLink(url)
+  if (link === undefined) {
+    $.ui.toast('Could not open the artifact')
+    return
+  }
+  const r = await $.process.run(['/usr/bin/open', link])
+  if (r.exitCode !== 0) $.ui.toast('Could not open the artifact')
+}
+
+// Reads your pinned artifacts from the Claude app's artifacts connector, page by page. Not in
+// demo mode (no claude.ai there). A missing or failing connector gives "unreachable", never an
+// error. `force`: read now, even within ARTIFACTS_EVERY_MS of the last read.
+async function readArtifacts($: EngineInterface, force: boolean) {
+  if (isReadingArtifacts) return
+  // Set before the first await, so a tab click and a refresh at the same moment read only once.
+  isReadingArtifacts = true
+  try {
+    if (await isDemoOn($).catch(() => false)) {
+      await update($, artifactList, () => ({ items: [], status: 'ok' as const, at: 0 }))
+      return
+    }
+    const now = await $.clock.now()
+    const cur = (await read($, artifactList)) ?? NO_ARTIFACTS
+    if (!force && cur.status !== 'unread' && now - cur.at < ARTIFACTS_EVERY_MS) return
+    await readArtifactPages($, now)
+  } finally {
+    isReadingArtifacts = false
+  }
+}
+
+async function readArtifactPages($: EngineInterface, now: number) {
+  try {
+    const items: Pinned[] = []
+    let cursor: string | undefined
+    for (let page = 0; page < ARTIFACT_PAGES; page++) {
+      const r = await $.mcp.call('claude-artifacts', 'list_artifacts', { paged: true, limit: 100, ...(cursor !== undefined ? { cursor } : {}) })
+      if (r.isError) throw new Error('list_artifacts failed')
+      // The list is the text block that holds JSON; another block can be a notice.
+      const texts = r.content.filter(b => b.type === 'text').map(b => (b as { text?: string }).text ?? '')
+      const json = texts.find(t => t.trimStart().startsWith('{'))
+      if (json === undefined) throw new Error('list_artifacts gave no list')
+      const got = pinnedFrom(json)
+      for (const a of got.items) if (!items.some(x => x.url === a.url)) items.push(a)
+      if (got.next === undefined) break
+      cursor = got.next
+    }
+    await update($, artifactList, () => ({ items, status: 'ok' as const, at: now }))
+  } catch {
+    await update($, artifactList, () => ({ items: [], status: 'unreachable' as const, at: now }))
+  }
 }
 
 // ---------- fallback: Cowork session files (no projects) ----------
@@ -780,6 +850,8 @@ async function refresh($: EngineInterface) {
     if (isDemo && demoFile === undefined) $.ui.log('chats-panel: demo mode is on, but demo/demo.json could not be read', { to: 'debug' })
     const demo: Demo | undefined = isDemo ? (demoFile ?? emptyDemo) : undefined
     const demoView = demo !== undefined ? buildDemoView(demo, now) : undefined
+    // The pinned artifacts, only while their tab is picked (at most once a minute).
+    if ((await read($, tab).catch(() => '')) === ARTIFACTS_TAB) void readArtifacts($, false)
     if (demoFile !== undefined) await seedDemoFiles($, demoFile)
 
     const [others, self, cache, windows, marked, grouped, settings] = await Promise.all([
@@ -959,6 +1031,7 @@ export const register: Register = on => {
     const Svg = 'Svg' in table ? table.Svg : undefined
     const lineOpens = Client !== undefined
     const { chats, bars, projects: found, projectLinks, updatedAt, cacheAt } = await read($, view)
+    const arts = (await read($, artifactList)) ?? NO_ARTIFACTS
     const version = await modVersion($)
     // Stable sort: names in projectOrder first, in that order; the rest keep the app's order
     // (starred, then latest). With no projectOrder, the app's order is kept as it is.
@@ -1002,7 +1075,7 @@ export const register: Register = on => {
       return picked ?? (in_.length === 1 ? in_[0] : undefined)
     }
 
-    const fixedTabs = ['Recent', 'No project', 'Code']
+    const fixedTabs = ['Recent', 'No project', 'Code', ARTIFACTS_TAB]
     const tabs = [...fixedTabs, ...projects, ...ordered.map(g => `group:${g.id}`)]
     const selected = tabs.includes(current) ? current : 'Recent'
     const selectedGroup = ordered.find(g => `group:${g.id}` === selected)
@@ -1341,6 +1414,47 @@ export const register: Register = on => {
         </Box>
       )
     }
+    // One pinned artifact: the same line as a chat, with its gear (Bold, Important) and no dot or
+    // time. Its mark is kept in marks.json under the artifact's id, as a chat's is under its id.
+    // A title never sets a mark ("***", "!"): titles can come from other people.
+    const ARTIFACT_CARD_ROWS = 6 // heading, Bold, Important, Close, and the 2 border rows
+    const artifactRow = (a: Pinned, up: boolean) => {
+      const title = isRtl(a.title) ? rtl(a.title) : a.title
+      const key = markKey(a.url)
+      const m = marked[key] ?? {}
+      const cardId = `menu|art|${key}`
+      const pick = async (which: 'bold' | 'important') => {
+        await toggleMark($, a.url, which)
+        await closeOpen()
+      }
+      return (
+        <Box key={`art-${a.url}`} flexDirection="row" columnGap={1} alignItems="center">
+          <Box key={`artctl-${key}`} flexDirection="row" columnGap={1} alignItems="center" flexShrink={0}>
+            {!lineOpens && <Button key={`artopen-${a.url}`} label="↗" onPress={() => openArtifact($, a.url)} />}
+            {gear(cardId, `more-art-${key}`)}
+          </Box>
+          {!lineOpens || isCardOpen ? (
+            <Text wrap="truncate-end" bold={m.bold === true} color={m.important === true ? 'warning' : undefined}>
+              {title}
+            </Text>
+          ) : (
+            <Client
+              key={`artline-${a.url}`}
+              module="./chatline.tsx"
+              flexGrow={1}
+              props={{ link: a.url, when: '', isWorking: false, title, where: '', isBold: m.bold === true, isImportant: m.important === true, showDot: false }}
+            />
+          )}
+          {openKey === cardId &&
+            popup(`artbox-${key}`, up, [
+              heading(`am-h-${key}`, 'Mark'),
+              item(`am-bold-${key}`, m.bold === true, 'Bold', () => pick('bold')),
+              item(`am-imp-${key}`, m.important === true, 'Important (orange)', () => pick('important')),
+              item(`am-close-${key}`, false, '✕ Close', closeOpen, true),
+            ])}
+        </Box>
+      )
+    }
     const groupButton = (g: (typeof ordered)[number]) => (
       <Button
         key={`gtab-${g.id}`}
@@ -1354,7 +1468,10 @@ export const register: Register = on => {
         key={`tab-${t}`}
         label={isRtl(t) ? rtl(t) : t}
         variant={t === selected ? 'primary' : 'secondary'}
-        onPress={() => update($, tab, () => t)}
+        onPress={async () => {
+          await update($, tab, () => t)
+          if (t === ARTIFACTS_TAB) await readArtifacts($, false)
+        }}
       />
     )
 
@@ -1560,7 +1677,7 @@ export const register: Register = on => {
           )}
         </Box>
         <Box flexDirection="column">
-          <Text bold>Recent chats</Text>
+          <Text bold>Browse</Text>
           {titleGap('gap-recent')}
           <Box flexDirection="row" flexWrap="wrap" columnGap={1}>
             {fixedTabs.map(tabButton)}
@@ -1629,7 +1746,20 @@ export const register: Register = on => {
               <Button key={`rename-cancel-${selectedGroup.id}`} plain dimColor label="✕ Cancel" onPress={closeOpen} />
             </Box>
           )}
-          {shown.length === 0 ? (
+          {selected === ARTIFACTS_TAB ? (
+            // Your pinned artifacts: the title only, as plain text. A click opens it in the Claude app.
+            arts.items.length === 0 ? (
+              <Text dimColor>
+                {arts.status === 'unread'
+                  ? '  reading your pinned artifacts…'
+                  : arts.status === 'unreachable'
+                    ? '  artifacts not reachable'
+                    : '  no pinned artifacts: pin one in the claude.ai sidebar'}
+              </Text>
+            ) : (
+              arts.items.map((a, i) => artifactRow(a, ARTIFACT_CARD_ROWS > arts.items.length - 1 - i + ROWS_UNDER_LIST))
+            )
+          ) : shown.length === 0 ? (
             <Text dimColor>
               {selectedGroup !== undefined
                 ? `  no chats in this group yet: click ${MENU_ICON} before a chat and pick this group`
@@ -1657,6 +1787,7 @@ export const register: Register = on => {
             await sendSignal($).catch(() => undefined) // ChatsBar and other chats' panels follow
             restartCycle($)
             await refresh($)
+            if (selected === ARTIFACTS_TAB) await readArtifacts($, true)
             $.ui.toast('Chats refreshed')
           }}
         >
@@ -1715,10 +1846,13 @@ export const register: Register = on => {
     if (typeof d.open === 'string') {
       const link = d.open
       const c = (await read($, view)).chats.find(x => x.link === link)
+      // A pinned artifact's line: it opens only when it is in the current list.
+      const a = c === undefined ? ((await read($, artifactList)) ?? NO_ARTIFACTS).items.find(x => x.url === link) : undefined
       const at = await $.clock.now()
-      if (c !== undefined && !(lastOpen.link === link && at - lastOpen.at < 1500)) {
+      if ((c !== undefined || a !== undefined) && !(lastOpen.link === link && at - lastOpen.at < 1500)) {
         lastOpen = { link, at }
-        await openChat($, c)
+        if (c !== undefined) await openChat($, c)
+        else if (a !== undefined) await openArtifact($, a.url)
       }
     }
     return next(e)

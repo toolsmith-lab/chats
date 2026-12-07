@@ -18,13 +18,14 @@ For use, read the [main README](../README.md). This file is for people who chang
 
 - **Usage bars** in the style of the Claude app. The name is on the left. Text like "23% · Resets 3h" is on the right. A thin bar is below. The bar is blue. It turns yellow from 70% and red from 90%. The bars are: 5-hour limit, Weekly · all models, and Weekly · Fable (only when your plan has that limit).
 - **A context bar** for the Code chat on screen ("Context · <title>"). It has colored parts for the chat that opened the panel. When a Cowork chat is on screen, it is an empty gray bar: "Context · not available for Cowork chats". It never hides, so the list under it does not move.
-- **Working now, My groups, Recent chats** (Recent, No project, Code) and **Cowork Projects**.
+- **Working now, My groups, Browse** (Recent, No project, Code, Pinned Artifacts) and **Cowork Projects**.
+- **Pinned Artifacts** lists your pinned claude.ai artifacts, the same pins as the claude.ai sidebar. Its ⚙ marks one Bold or Important (kept in `marks.json` under the artifact's id; a title never sets a mark). A click opens the artifact in the Claude desktop app (its `claude://claude.ai/artifact/<id>` link). The list comes from the Claude app's artifacts connector (`claude-artifacts`, `list_artifacts`, entries with `pinned: true`). It is read only while the tab is picked, at most once a minute. With no connector, the tab shows "artifacts not reachable".
 - **One line for each chat.** A state dot (green is working, gray is idle with its time). The title. Then "| project | Cowork", or "| Code". Runs of scheduled tasks end with "| Scheduled". A click on the line opens the chat. The row under the pointer turns gray.
 - **A gear (⚙)** after each chat, after "My groups", after "Cowork Projects" and after a picked group. It opens a floating card of plain buttons: the groups of the chat (a ✓ on each group it is in; a click puts it in or takes it out), new group, Bold, Important, Edit groups (Rename and Delete), and show or hide projects.
 - **Delete** asks "are you sure". It has a 20-second Undo next to "My groups". Esc closes a card.
 - **✕ closes the panel** and stops its updates. It stays closed after a reload; `/chats` opens it again. With a card open, the first ✕ closes the card.
 - **Bold and Important** (orange) marks. A chat title can also start with `***` or `!` to set them.
-- **A legend** at the bottom, then the version of the code that draws the panel ("/chats v0.13.4"), read from `.claude-plugin/plugin.json`.
+- **A legend** at the bottom, then the version of the code that draws the panel ("/chats v0.13.5"), read from `.claude-plugin/plugin.json`.
 
 After `/reload-plugins`, the panel comes back by itself.
 
@@ -39,6 +40,7 @@ Each open Code chat runs its own copy of the mod, loaded when the chat starts. `
 | `hooks/chatline.tsx` | A Client. It draws one clickable, styled chat line. |
 | `hooks/demo.ts` | Demo mode. |
 | `hooks/said.ts` | The time of a Code chat's last message. |
+| `hooks/artifacts.ts` | The pinned artifacts for the Pinned Artifacts tab. |
 | `hooks/hooks.json` | The list of modules. |
 | `types/index.d.ts` | The state contract. |
 | `tests/pane.test.tsx` | Draws the pane in several states. |

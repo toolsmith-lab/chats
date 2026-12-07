@@ -28,11 +28,11 @@ Your project is not one chat. It is a Code chat that builds it, two agents, a Co
 - **Working now.** Every chat that runs at this moment, from every place. No more "is it still going?"
 - **Your groups.** Your own order on top of the chaos.
 - **Usage bars.** Your 5-hour and weekly limits, in the Claude app's own style. Know before you hit the wall.
-- **Recent chats.** Recent, No project, Code, and each Cowork project, newest first.
+- **Browse.** Recent, No project, Code, and each Cowork project, newest first. Pinned Artifacts: your pinned claude.ai artifacts, with Bold and Important marks.
 - **Float it.** Open the panel in its own window and keep it beside everything else.
 - **Marks.** Make a chat **Bold** or orange **Important**. Or start its title with `***` or `!`.
 - **Context bar.** How full the context of the Code chat on your screen is. It works only for Claude Code chats; when a Cowork chat is on screen, it shows an empty gray bar with "not available for Cowork chats". It never hides, so the list does not move.
-- **Private.** It works only on your Mac. No network. No tokens. No login cookie.
+- **Private.** It works on your Mac. No tokens. No login cookie. Only the Pinned Artifacts tab asks claude.ai, through the Claude app's own artifacts connector, and only while you have that tab open.
 
 ![The panel in its own window](docs/images/panel-floating-window.png)
 
