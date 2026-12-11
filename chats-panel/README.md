@@ -23,11 +23,11 @@ For use, read the [main README](../README.md). This file is for people who chang
 - **One line for each chat.** A state dot (green is working, gray is idle with its time). The title. Then "| project | Cowork", or "| Code". Runs of scheduled tasks end with "| Scheduled". A click on the line opens the chat. The row under the pointer turns gray.
 - **A gear (⚙)** after each chat, after "My groups", after "Cowork Projects" and after a picked group. It opens a floating card of plain buttons: the groups of the chat (a ✓ on each group it is in; a click puts it in or takes it out), new group, Bold, Important, Edit groups (Rename and Delete), and show or hide projects.
 - **Delete** asks "are you sure". It has a 20-second Undo next to "My groups". Esc closes a card.
-- **✕ closes the panel** and stops its updates. It stays closed after a reload; `/chats` opens it again. With a card open, the first ✕ closes the card.
+- **✕ closes the panel** and stops its updates. It stays closed after a reload or a restart of the app; `/chats` opens it again. With a card open, the first ✕ closes the card.
 - **Bold and Important** (orange) marks. A chat title can also start with `***` or `!` to set them.
-- **A legend** at the bottom, then the version of the code that draws the panel ("/chats v0.13.5"), read from `.claude-plugin/plugin.json`.
+- **A legend** at the bottom, then the version of the code that draws the panel ("/chats v0.13.6"), read from `.claude-plugin/plugin.json`.
 
-After `/reload-plugins`, the panel comes back by itself.
+After `/reload-plugins`, the panel comes back by itself. It also comes back after the Claude app restarts (the app updates itself while the Mac is idle), as soon as the app starts that chat again: click in the chat and type one letter.
 
 Each open Code chat runs its own copy of the mod, loaded when the chat starts. `/reload-plugins` loads the new code only in the chat where you type it. The panel can be drawn by another open chat that still has old code. Check the version on the panel's last line. If it is old, close the other chats, or quit and reopen the Claude app.
 

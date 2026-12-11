@@ -841,6 +841,8 @@ async function refresh($: EngineInterface) {
   if (!isOn || isBusy) return
   isBusy = true
   try {
+    // After /clear the chat has a new session id and no session.start: mark the new id as open.
+    if (rememberedId !== '' && (await $.session.id()) !== rememberedId) await rememberOpen($)
     const now = await $.clock.now()
     const home = (await $.env.get('HOME')) ?? ''
     const appDir = `${home}/Library/Application Support/Claude`
@@ -956,7 +958,8 @@ async function refresh($: EngineInterface) {
   }
 }
 
-// Opens the panel and starts its updates: by /chats, and again after a /reload-plugins.
+// Opens the panel and starts its updates: by /chats, and again after a /reload-plugins or a
+// restart of the Claude app.
 async function startPanel($: EngineInterface) {
   await $.ui.open({ id: PANE, title: 'Chats' })
   await setEsc($, false)
@@ -968,8 +971,50 @@ async function startPanel($: EngineInterface) {
   void refresh($)
 }
 
-// The ✕ of the panel: stop its updates and forget that /chats was opened, so a reload does not
-// open it again. /chats opens it again.
+// Remembers on disk ($.store) that /chats is open in this chat. $.state ends with the chat's
+// process, and the Claude app ends every chat's process when it restarts (it updates itself while
+// the Mac is idle). One key per chat, so two open chats never overwrite each other. The value is
+// the time of the last open; a chat not opened for OPEN_KEEP_MS is forgotten.
+const OPEN_KEY = 'open:'
+const OPEN_KEEP_MS = 60 * 24 * 60 * 60 * 1000
+
+// The session id the mark was last written for; /clear moves the chat to a new id (see refresh).
+let rememberedId = ''
+
+async function rememberOpen($: EngineInterface) {
+  try {
+    const now = await $.clock.now()
+    const id = await $.session.id()
+    if (!isOn) return // closed with the ✕ in the meantime
+    await $.store.set(OPEN_KEY + id, now)
+    rememberedId = id
+    for (const key of await $.store.keys()) {
+      if (key.startsWith(OPEN_KEY) && now - Number(await $.store.get(key)) > OPEN_KEEP_MS) await $.store.delete(key)
+    }
+  } catch {
+    // not remembered: the panel works, but a restart of the app does not open it again
+  }
+}
+
+async function forgetOpen($: EngineInterface) {
+  rememberedId = ''
+  try {
+    await $.store.delete(OPEN_KEY + (await $.session.id()))
+  } catch {
+    // the ✕ must still finish its clean-up
+  }
+}
+
+async function wasOpen($: EngineInterface): Promise<boolean> {
+  try {
+    return (await $.store.get(OPEN_KEY + (await $.session.id()))) !== undefined
+  } catch {
+    return false
+  }
+}
+
+// The ✕ of the panel: stop its updates and forget that /chats was opened, so a reload or
+// a restart of the app does not open it again. /chats opens it again.
 async function stopPanel($: EngineInterface) {
   isOn = false
   timer?.cancel()
@@ -977,6 +1022,7 @@ async function stopPanel($: EngineInterface) {
   signalTimer?.cancel()
   signalTimer = undefined
   await update($, isOpen, () => false)
+  await forgetOpen($)
   await update($, cardStep, () => '')
   await update($, moving, () => '')
 }
@@ -989,8 +1035,12 @@ export const register: Register = on => {
     $.ui.status(undefined) // this mod sets no status line; clear any old text
     await $.command.register({ name: COMMAND, description: 'Show your chats by Cowork project; click one to open it' })
     // On demand only: nothing opens or runs until /chats. After a /reload-plugins in a chat
-    // where /chats was opened, the panel goes on by itself.
-    if (await read($, isOpen)) await startPanel($)
+    // where /chats was opened, or after a restart of the Claude app, the panel goes on by itself.
+    if ((await read($, isOpen)) || (await wasOpen($))) {
+      await update($, isOpen, () => true)
+      await startPanel($)
+      await rememberOpen($)
+    }
     return r
   })
 
@@ -1019,6 +1069,7 @@ export const register: Register = on => {
   on('command.run', { command: COMMAND }, async $ => {
     await update($, isOpen, () => true)
     await startPanel($)
+    await rememberOpen($)
     return { text: 'Chats list opened. Pick a project, then click a chat to open it.' }
   })
 
@@ -1867,6 +1918,8 @@ export const register: Register = on => {
   })
 
   on('session.end', ($, e, next) => {
+    // After /clear or a resume the process goes on with no session.start: the panel stays on.
+    if (e.reason === 'clear' || e.reason === 'resume') return next(e)
     timer?.cancel()
     timer = undefined
     signalTimer?.cancel()

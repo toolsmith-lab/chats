@@ -64,7 +64,7 @@ You need a Mac and the Claude desktop app. ChatsBar needs macOS 13 or newer.
 
 2. Type `/chats` once in a Code chat.
 
-After `/reload-plugins`, the panel comes back by itself.
+After `/reload-plugins`, the panel comes back by itself. It also comes back after the Claude app restarts, when the app starts that chat again.
 
 ### ChatsBar
 
